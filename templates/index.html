@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Phân tích Hành vi Giao dịch Ví điện tử</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- CSS thuần Fintech Design System (tương thích cả file:// và Flask /) -->
+  <link rel="stylesheet" href="../static/css/style.css" />
+
+  <!-- Apache ECharts 5.5.1 qua CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+</head>
+<body>
+  <!-- =========================================================
+       HEADER & THANH BỘ LỌC CỐ ĐỊNH (STICKY FILTER BAR)
+       ========================================================= -->
+  <header class="app-header" id="app-header">
+    <div class="container header-inner">
+      <div class="header-top">
+        <div class="brand-group">
+          <div class="brand-logo" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
+              <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">Phân tích Hành vi Giao dịch Ví điện tử</h1>
+            <p class="brand-subtitle">Theo dõi dòng tiền, cơ cấu dịch vụ, rủi ro lỗi &amp; hành vi đa kênh</p>
+          </div>
+        </div>
+
+        <div class="header-meta">
+          <span class="status-pill" id="data-mode-pill" title="Chế độ nguồn dữ liệu hiện tại">
+            <span class="status-dot"></span>
+            <span id="data-mode-label">Chế độ dữ liệu mẫu</span>
+          </span>
+          <span class="record-counter num" id="header-record-count">Đang tải...</span>
+        </div>
+      </div>
+
+      <!-- Thanh điều khiển bộ lọc -->
+      <form class="filter-bar" id="filter-form" onsubmit="return false;">
+        <div class="filter-controls">
+          <div class="filter-field filter-field--range">
+            <label for="filter-month-from">Khoảng tháng</label>
+            <div class="month-range-inputs">
+              <select id="filter-month-from" aria-label="Từ tháng">
+                <option value="">Từ đầu</option>
+              </select>
+              <span class="range-sep" aria-hidden="true">→</span>
+              <select id="filter-month-to" aria-label="Đến tháng">
+                <option value="">Đến cuối</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-category">Danh mục</label>
+            <select id="filter-category">
+              <option value="">Tất cả danh mục</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-location">Khu vực</label>
+            <select id="filter-location">
+              <option value="">Tất cả khu vực</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-device">Thiết bị</label>
+            <select id="filter-device">
+              <option value="">Tất cả thiết bị</option>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="filter-status">Trạng thái</label>
+            <select id="filter-status">
+              <option value="">Tất cả trạng thái</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="filter-actions">
+          <button type="button" class="btn btn-primary" id="btn-apply-filters">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+            </svg>
+            Áp dụng
+          </button>
+          <button type="button" class="btn btn-secondary" id="btn-reset-filters">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            Đặt lại
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-export-csv">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Xuất CSV
+          </button>
+        </div>
+      </form>
+
+      <!-- Thanh nhãn bộ lọc đang bật (Active Filter Chips) -->
+      <div class="active-chips-bar" id="active-filter-chips" aria-live="polite">
+        <span class="chips-empty-hint">Chưa có bộ lọc chéo nào được bật — Bấm trực tiếp vào biểu đồ hoặc chọn bộ lọc phía trên để phân tích.</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       NỘI DUNG CHÍNH DASHBOARD
+       ========================================================= -->
+  <main class="container dashboard-main">
+    <!-- HÀNG 1: 4 THẺ KPI CARDS -->
+    <section class="kpi-grid" aria-label="Chỉ số tổng quan">
+      <article class="kpi-card" id="kpi-card-amount">
+        <div class="kpi-header">
+          <span class="kpi-label">Tổng giá trị giao dịch</span>
+          <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+          </span>
+        </div>
+        <div class="kpi-value num" id="kpi-total-amount">--</div>
+        <div class="kpi-subline num" id="kpi-sub-fee">Tổng phí giao dịch: --</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-card-count">
+        <div class="kpi-header">
+          <span class="kpi-label">Tổng lượt giao dịch</span>
+          <span class="kpi-icon kpi-icon--indigo" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+          </span>
+        </div>
+        <div class="kpi-value num" id="kpi-total-count">--</div>
+        <div class="kpi-subline num" id="kpi-sub-entities">-- người dùng · -- đối tác</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-card-avg">
+        <div class="kpi-header">
+          <span class="kpi-label">Giá trị trung bình / đơn</span>
+          <span class="kpi-icon kpi-icon--emerald" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
+              <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+            </svg>
+          </span>
+        </div>
+        <div class="kpi-value num" id="kpi-avg-amount">--</div>
+        <div class="kpi-subline num" id="kpi-sub-cashback">Tổng hoàn tiền Cashback: --</div>
+      </article>
+
+      <article class="kpi-card" id="kpi-card-success">
+        <div class="kpi-header">
+          <span class="kpi-label">Tỷ lệ thành công</span>
+          <span class="kpi-icon kpi-icon--amber" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+          </span>
+        </div>
+        <div class="kpi-value num" id="kpi-success-rate">--</div>
+        <div class="kpi-subline num" id="kpi-sub-status">Đang xử lý: -- · Thất bại: --</div>
+      </article>
+    </section>
+
+    <!-- HÀNG 2: XU HƯỚNG THỜI GIAN (LƯỚI 2 CỘT) -->
+    <section class="grid-2col" aria-label="Xu hướng thời gian">
+      <!-- Biểu đồ 1: Cột + Đường -->
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 class="card-title">Xu hướng Giá trị &amp; Số lượt giao dịch</h2>
+            <p class="card-subtitle" id="trend-subtitle">Bấm vào một tháng để xem chi tiết từng ngày</p>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-sm btn-ghost is-hidden" id="btn-trend-back">
+              ← Quay lại xem theo tháng
+            </button>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="trend">
+          <div class="chart-canvas" id="chart-trend"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-trend"></div>
+        </div>
+      </article>
+
+      <!-- Biểu đồ 2: Vùng lũy kế -->
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 class="card-title">Dòng tiền Tích lũy theo Thời gian</h2>
+            <p class="card-subtitle" id="cumulative-subtitle">Lũy kế giá trị giao dịch &amp; hoàn tiền Cashback</p>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="cumulative">
+          <div class="chart-canvas" id="chart-cumulative"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-cumulative"></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- HÀNG 3: CƠ CẤU DỊCH VỤ & PHÂN CẤP (LƯỚI 2 CỘT) -->
+    <section class="grid-2col" aria-label="Cơ cấu dịch vụ và phân cấp">
+      <!-- Biểu đồ 3: Thác nước / Cột ngang có Breadcrumb -->
+      <article class="card">
+        <div class="card-header card-header--wrap">
+          <div class="card-title-group">
+            <h2 class="card-title">Đóng góp Giá trị theo Danh mục</h2>
+            <nav class="breadcrumb" id="category-breadcrumb" aria-label="Phân cấp danh mục">
+              <span class="breadcrumb-current">Tất cả danh mục</span>
+            </nav>
+          </div>
+          <div class="segmented-tabs" id="category-chart-mode" role="tablist" aria-label="Chế độ biểu đồ danh mục">
+            <button type="button" class="seg-tab is-active" data-mode="waterfall" role="tab" aria-selected="true">Thác nước</button>
+            <button type="button" class="seg-tab" data-mode="bar" role="tab" aria-selected="false">Cột ngang</button>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="category">
+          <div class="chart-canvas" id="chart-category"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-category"></div>
+        </div>
+      </article>
+
+      <!-- Bảng 1: Bảng tổng hợp theo Danh mục / Dịch vụ con -->
+      <article class="card" id="table-category-wrapper">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 class="card-title">Tổng hợp Danh mục / Dịch vụ con</h2>
+            <p class="card-subtitle">Bấm một dòng để chẻ sâu dịch vụ con hoặc lọc chéo</p>
+          </div>
+          <span class="level-badge" id="table1-level-badge">Cấp: Danh mục</span>
+        </div>
+        <div class="table-stage">
+          <div class="table-scroll table-scroll--compact">
+            <table class="data-table" id="table-category">
+              <thead>
+                <tr>
+                  <th>Tên nhóm</th>
+                  <th class="text-right">Số đơn</th>
+                  <th class="text-right">Tổng tiền</th>
+                  <th class="text-right">Tổng Cashback</th>
+                  <th class="text-right">Tỷ lệ lỗi (%)</th>
+                </tr>
+              </thead>
+              <tbody id="table-category-body"></tbody>
+            </table>
+          </div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- HÀNG 4: KHU VỰC, THIẾT BỊ & TRẠNG THÁI (LƯỚI 2 CỘT) -->
+    <section class="grid-2col" aria-label="Khu vực, thiết bị và trạng thái">
+      <!-- Biểu đồ 4: Treemap -->
+      <article class="card">
+        <div class="card-header card-header--wrap">
+          <div class="card-title-group">
+            <div class="card-title-row">
+              <h2 class="card-title">Phân bổ Giao dịch theo Khu vực &amp; Thiết bị</h2>
+              <button type="button" class="btn-treemap-clear is-hidden" id="btn-treemap-clear">Bỏ chọn</button>
+            </div>
+            <p class="card-subtitle">Tỷ trọng theo khu vực &amp; thiết bị — giữ ngữ cảnh khi lọc chéo</p>
+          </div>
+          <div class="segmented-tabs" id="treemap-metric-tabs" role="tablist" aria-label="Chỉ số Treemap">
+            <button type="button" class="seg-tab is-active" data-metric="count" role="tab" aria-selected="true">Số lượng GD</button>
+            <button type="button" class="seg-tab" data-metric="value" role="tab" aria-selected="false">Giá trị</button>
+          </div>
+        </div>
+        <div class="chart-stage chart-stage--treemap" data-stage="treemap">
+          <div class="treemap-root" id="chart-treemap"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-treemap"></div>
+        </div>
+      </article>
+
+      <!-- Biểu đồ 5: Donut + Cột chồng chuyển đổi bằng tab -->
+      <article class="card">
+        <div class="card-header card-header--wrap">
+          <div class="card-title-group">
+            <h2 class="card-title">Trạng thái &amp; Phương thức Thanh toán</h2>
+            <p class="card-subtitle" id="chart5-subtitle">Tỷ trọng giao dịch theo trạng thái — Bấm lát cắt để lọc</p>
+          </div>
+          <div class="segmented-tabs" id="chart5-tabs" role="tablist" aria-label="Chế độ xem trạng thái">
+            <button type="button" class="seg-tab is-active" data-tab="donut" role="tab" aria-selected="true">Cơ cấu trạng thái</button>
+            <button type="button" class="seg-tab" data-tab="stacked" role="tab" aria-selected="false">Theo phương thức</button>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="statusPayment">
+          <div class="chart-canvas" id="chart-status-payment"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-status-payment"></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- HÀNG 5: QUY MÔ & KHUYẾN MÃI (LƯỚI 2 CỘT) -->
+    <section class="grid-2col" aria-label="Quy mô giao dịch và khuyến mãi">
+      <!-- Biểu đồ 6: Cột phân nhóm -->
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 class="card-title">Phân nhóm Quy mô Giao dịch</h2>
+            <p class="card-subtitle">Nhỏ (&lt; 2.000) · Vừa (2.000–6.000) · Lớn (&gt; 6.000) — Bấm cột để lọc</p>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="amountTier">
+          <div class="chart-canvas" id="chart-amount-tier"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-amount-tier"></div>
+        </div>
+      </article>
+
+      <!-- Biểu đồ 7: Scatter Plot -->
+      <article class="card">
+        <div class="card-header card-header--wrap">
+          <div class="card-title-group">
+            <h2 class="card-title">Tương quan Giá trị &amp; Khuyến mãi</h2>
+            <p class="card-subtitle">Phân tán theo trạng thái — Bấm điểm để lọc trạng thái</p>
+          </div>
+          <div class="segmented-tabs" id="scatter-metric-tabs" role="tablist" aria-label="Chỉ số trục tung">
+            <button type="button" class="seg-tab is-active" data-metric="cashback" role="tab" aria-selected="true">Cashback</button>
+            <button type="button" class="seg-tab" data-metric="loyalty_points" role="tab" aria-selected="false">Điểm thưởng</button>
+          </div>
+        </div>
+        <div class="chart-stage" data-stage="scatter">
+          <div class="chart-canvas" id="chart-scatter"></div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+          <div class="empty-overlay is-hidden" id="empty-scatter"></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- HÀNG 6: HAI BẢNG CHI TIẾT -->
+    <section class="grid-tables" aria-label="Bảng xếp hạng đối tác và danh sách giao dịch">
+      <!-- Bảng 2: Top 10 Đối tác -->
+      <article class="card" id="table-merchants-wrapper">
+        <div class="card-header">
+          <div class="card-title-group">
+            <h2 class="card-title">Top 10 Đối tác nổi bật</h2>
+            <p class="card-subtitle">Bấm vào một dòng để mở hồ sơ chi tiết</p>
+          </div>
+        </div>
+        <div class="table-stage">
+          <div class="table-scroll">
+            <table class="data-table data-table--clickable" id="table-merchants">
+              <thead>
+                <tr>
+                  <th class="col-rank">#</th>
+                  <th>Đối tác</th>
+                  <th class="text-right">Số đơn</th>
+                  <th class="text-right">Tổng tiền</th>
+                  <th class="col-action" aria-label="Xem chi tiết"></th>
+                </tr>
+              </thead>
+              <tbody id="table-merchants-body"></tbody>
+            </table>
+          </div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+        </div>
+      </article>
+
+      <!-- Bảng 3: Danh sách Giao dịch chi tiết -->
+      <article class="card" id="table-transactions-wrapper">
+        <div class="card-header card-header--wrap">
+          <div class="card-title-group">
+            <h2 class="card-title">Danh sách Giao dịch chi tiết</h2>
+            <p class="card-subtitle">Tìm kiếm, sắp xếp theo cột và tra cứu từng giao dịch</p>
+          </div>
+          <div class="table-toolbar">
+            <div class="search-box">
+              <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="search"
+                id="tx-search-input"
+                placeholder="Tìm mã GD, đối tác, dịch vụ..."
+                aria-label="Tìm kiếm giao dịch"
+              />
+            </div>
+            <select id="tx-page-size" class="select-compact" aria-label="Số dòng mỗi trang">
+              <option value="10" selected>10 dòng</option>
+              <option value="20">20 dòng</option>
+              <option value="50">50 dòng</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-stage">
+          <div class="table-scroll">
+            <table class="data-table" id="table-transactions">
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort="transaction_id">Mã GD <span class="sort-icon"></span></th>
+                  <th class="sortable is-sorted-desc" data-sort="transaction_date">Thời gian <span class="sort-icon"></span></th>
+                  <th class="sortable" data-sort="merchant_name">Đối tác / Dịch vụ <span class="sort-icon"></span></th>
+                  <th class="sortable" data-sort="payment_method">Thanh toán &amp; Kênh <span class="sort-icon"></span></th>
+                  <th class="sortable text-right" data-sort="product_amount">Số tiền &amp; Cashback <span class="sort-icon"></span></th>
+                  <th class="sortable text-center" data-sort="transaction_status">Trạng thái <span class="sort-icon"></span></th>
+                </tr>
+              </thead>
+              <tbody id="table-transactions-body"></tbody>
+            </table>
+          </div>
+          <div class="loading-overlay" aria-hidden="true"><div class="skeleton-box"></div></div>
+        </div>
+
+        <div class="table-footer" id="tx-pagination">
+          <span class="pagination-info num" id="tx-pagination-info">--</span>
+          <div class="pagination-controls" id="tx-pagination-controls"></div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       SIDE DRAWER: HỒ SƠ CHI TIẾT ĐỐI TÁC
+       ========================================================= -->
+  <div class="drawer-backdrop" id="merchant-drawer-backdrop" aria-hidden="true"></div>
+  <aside
+    class="side-drawer"
+    id="merchant-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawer-merchant-name"
+    aria-hidden="true"
+  >
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-badges">
+          <span class="badge badge-neutral num" id="drawer-merchant-id">MERCH_---</span>
+          <span class="badge badge-primary" id="drawer-merchant-category">--</span>
+        </div>
+        <h2 class="drawer-title" id="drawer-merchant-name">Hồ sơ đối tác</h2>
+      </div>
+      <button type="button" class="btn-icon-close" id="btn-close-drawer" aria-label="Đóng hồ sơ đối tác">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="drawer-body" id="drawer-body">
+      <div class="drawer-kpi-grid">
+        <div class="mini-kpi">
+          <span class="mini-kpi-label">Tổng giá trị</span>
+          <strong class="mini-kpi-value num" id="drawer-kpi-amount">--</strong>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-kpi-label">Số lượt giao dịch</span>
+          <strong class="mini-kpi-value num" id="drawer-kpi-count">--</strong>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-kpi-label">Trung bình / đơn</span>
+          <strong class="mini-kpi-value num" id="drawer-kpi-avg">--</strong>
+        </div>
+        <div class="mini-kpi">
+          <span class="mini-kpi-label">Tỷ lệ thành công</span>
+          <strong class="mini-kpi-value num" id="drawer-kpi-success">--</strong>
+        </div>
+      </div>
+
+      <div class="drawer-summary-strip num" id="drawer-summary-strip">
+        <span>Tổng Cashback: <strong id="drawer-kpi-cashback">--</strong></span>
+        <span>Tổng Phí GD: <strong id="drawer-kpi-fee">--</strong></span>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-header">
+          <h3>Phân bổ kênh giao dịch</h3>
+          <div class="segmented-tabs segmented-tabs--sm" id="drawer-chart-tabs" role="tablist">
+            <button type="button" class="seg-tab is-active" data-tab="device" role="tab" aria-selected="true">Thiết bị</button>
+            <button type="button" class="seg-tab" data-tab="location" role="tab" aria-selected="false">Khu vực</button>
+          </div>
+        </div>
+        <div class="drawer-chart-box" id="chart-drawer-breakdown"></div>
+      </div>
+
+      <div class="drawer-section">
+        <div class="drawer-section-header">
+          <h3>Dịch vụ nổi bật của đối tác</h3>
+        </div>
+        <ul class="drawer-service-list" id="drawer-top-services"></ul>
+      </div>
+    </div>
+
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-primary btn-block" id="btn-drawer-filter-merchant">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+        </svg>
+        Lọc bảng giao dịch theo đối tác này
+      </button>
+    </div>
+  </aside>
+
+  <!-- Container Toast thông báo -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- JS theo đúng thứ tự phụ thuộc -->
+  <script src="../static/js/state.js"></script>
+  <script src="../static/js/api.js"></script>
+  <script src="../static/js/charts.js"></script>
+  <script src="../static/js/tables.js"></script>
+  <script src="../static/js/main.js"></script>
+</body>
+</html>

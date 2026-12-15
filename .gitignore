@@ -1,0 +1,23 @@
+# Agent / IDE tooling
+.agents/
+.agent/
+.vscode/
+.idea/
+
+# Python / Flask
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.env
+
+# SQLite temporary files
+*.db-journal
+*.db-wal
+*.db-shm
+
+# OS generated files
+.DS_Store
+Thumbs.db
