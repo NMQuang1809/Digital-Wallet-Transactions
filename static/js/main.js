@@ -12,7 +12,6 @@
   const cache = {
     summary: null,
     treemapData: null,
-    treemapExternalKey: '',
     drilldown: null,
     transactions: null,
     merchantDetail: null,
@@ -117,20 +116,6 @@
     }
   }
 
-  function getExternalTreemapKey(filters) {
-    return [
-      filters.month,
-      filters.month_from,
-      filters.month_to,
-      filters.category,
-      filters.service,
-      filters.status,
-      filters.amount_tier,
-      filters.payment_method,
-      filters.merchant
-    ].join('|');
-  }
-
   /* =========================================================
      ĐIỀU PHỐI TẢI & RENDER TOÀN DASHBOARD
      ========================================================= */
@@ -168,14 +153,9 @@
       if (seq !== refreshSeq) return;
 
       cache.summary = summaryRes;
+      cache.treemapData = summaryRes.treemap;
       cache.drilldown = drilldownRes;
       cache.transactions = txRes;
-
-      const extKey = getExternalTreemapKey(filters);
-      if (API.USE_MOCK_DATA || !cache.treemapData || cache.treemapExternalKey !== extKey) {
-        cache.treemapData = summaryRes.treemap;
-        cache.treemapExternalKey = extKey;
-      }
 
       populateSelectOptions(summaryRes.meta);
       syncToolbarInputsFromState();
@@ -474,17 +454,8 @@
     });
   }
 
-  function initDataModeBadge() {
-    const labelEl = document.getElementById('data-mode-label');
-    if (labelEl) {
-      labelEl.textContent = WalletApp.API.USE_MOCK_DATA ? 'Chế độ dữ liệu mẫu' : 'Kết nối Flask API';
-    }
-  }
-
   function bootstrap() {
     const { State, Charts } = WalletApp;
-
-    initDataModeBadge();
 
     // Khởi tạo biểu đồ và gắn toàn bộ callback lọc chéo / drill-down
     Charts.init({

@@ -679,7 +679,7 @@
     }
 
     function buildRegionHtml(loc) {
-      const locLabel = State.LOCATION_SHORT_LABELS[loc.name] || State.LOCATION_LABELS[loc.name] || loc.name;
+      const locLabel = State.LOCATION_LABELS[loc.name] || loc.name;
       const locPct = grandTotal > 0 ? (loc.metricTotal / grandTotal) * 100 : 0;
       const locTotalDisplay = isValueMode
         ? Utils.formatCurrency(loc.value, true)
@@ -816,7 +816,7 @@
 
       tile.addEventListener('mouseenter', (e) => {
         if (!tooltip) return;
-        const locLabel = State.LOCATION_SHORT_LABELS[loc] || State.LOCATION_LABELS[loc] || loc;
+        const locLabel = State.LOCATION_LABELS[loc] || loc;
         const isCurrent = activeLoc === loc && activeDev === dev;
         tooltip.innerHTML = `
           <div class="tm-tooltip-title">${Utils.escapeHtml(locLabel)} · ${Utils.escapeHtml(dev)}</div>
@@ -1290,7 +1290,7 @@
       },
       yAxis: {
         type: 'category',
-        data: list.map((x) => (isLocation ? (State.LOCATION_LABELS[x.name] || x.name).replace(/\s*\(.+\)/, '') : x.name)),
+        data: list.map((x) => (isLocation ? (State.LOCATION_LABELS[x.name] || x.name) : x.name)),
         axisLine: { lineStyle: { color: '#E2E8F0' } },
         axisTick: { show: false },
         axisLabel: { color: COLORS.axisLabel, fontSize: 11.5 }

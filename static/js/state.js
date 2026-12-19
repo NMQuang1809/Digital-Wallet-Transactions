@@ -24,12 +24,6 @@
     Rural: 'Nông thôn'
   };
 
-  const LOCATION_SHORT_LABELS = {
-    Urban: 'Thành thị',
-    Suburban: 'Ngoại ô',
-    Rural: 'Nông thôn'
-  };
-
   const TIER_LABELS = {
     small: 'Nhỏ (< 2.000)',
     medium: 'Vừa (2.000 – 6.000)',
@@ -95,7 +89,6 @@
     CURRENCY_SYMBOL,
     STATUS_LABELS,
     LOCATION_LABELS,
-    LOCATION_SHORT_LABELS,
     TIER_LABELS,
 
     getState() {
@@ -372,13 +365,6 @@
         clearTimeout(timer);
         timer = setTimeout(() => fn.apply(this, args), delay);
       };
-    },
-
-    getTierByAmount(amount) {
-      const val = Number(amount) || 0;
-      if (val < 2000) return 'small';
-      if (val <= 6000) return 'medium';
-      return 'large';
     }
   };
 

@@ -1,0 +1,100 @@
+"""API Flask (chỉ đọc) của Lesson 10.
+
+Chạy từ thư mục L10:
+    python backend/app.py              # chạy bình thường
+    python backend/app.py --no-cors    # tắt CORS để quan sát lỗi trong bài học
+
+Mỗi lần khởi động, chương trình chạy lại ETL (CSV → SQLite) để cả lớp có cùng dữ liệu.
+"""
+import argparse
+import os
+import sys
+
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+
+import data_access as data
+import etl
+
+# Chỉ trang web chạy tại hai địa chỉ này được trình duyệt cho phép đọc kết quả của API.
+FRONTEND_ORIGINS = ["http://localhost:5500", "http://127.0.0.1:5500"]
+
+
+def print_sql(sql, params):
+    """In câu SQL ra terminal để người học thấy server làm gì với mỗi request."""
+    print(f"   SQL    : {data.shorten_sql(sql)}")
+    print(f"   params : {params}")
+
+
+def create_app(cors_mode="allowlist"):
+    app = Flask(__name__)
+    app.json.sort_keys = False
+    app.json.ensure_ascii = False
+
+    if cors_mode not in {"allowlist", "off"}:
+        raise ValueError("cors_mode phải là 'allowlist' hoặc 'off'")
+    if cors_mode == "allowlist":
+        CORS(
+            app,
+            resources={r"/api/*": {"origins": FRONTEND_ORIGINS}},
+            expose_headers=["X-Total-Count"],  # cho phép JavaScript đọc header này
+        )
+
+    # Tham số lọc sai → trả JSON mô tả lỗi, mã 422.
+    @app.errorhandler(data.FilterError)
+    def invalid_filter(error):
+        print(f"   từ chối: {error.details}")
+        return jsonify(error={"code": "validation_error", "details": error.details}), 422
+
+    @app.get("/api/health")
+    def health():
+        return jsonify(status="ok", cors_mode=cors_mode)
+
+    # Danh sách sinh viên: query-string → SQL → danh sách dict → JSON.
+    @app.get("/api/students")
+    def students():
+        rows, total = data.list_students(request.args, on_sql=print_sql)
+        print(f"   kết quả: trả {len(rows)} dòng, tổng khớp bộ lọc {total}")
+        return jsonify(rows), 200, {"X-Total-Count": str(total)}
+
+    # Số liệu đã tổng hợp sẵn trên server.
+    @app.get("/api/stats/overview")
+    def overview():
+        return jsonify(data.overview(request.args))
+
+    @app.get("/api/stats/semesters")
+    def semesters():
+        return jsonify(data.semesters(request.args))
+
+    # Dùng cho bài tập về nhà.
+    @app.get("/api/sales")
+    def sales():
+        return jsonify(data.list_sales(request.args))
+
+    # CHỈ DÙNG TRONG LỚP: cho trang "Hành trình dữ liệu" thấy câu SQL bên trong server.
+    # Hệ thống thật không trả câu SQL về trình duyệt.
+    @app.get("/api/lesson/trace")
+    def trace():
+        return jsonify(data.trace_students(request.args))
+
+    return app
+
+
+def main():
+    # Terminal Windows cũ có thể không in được tiếng Việt nếu không đặt UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+
+    parser = argparse.ArgumentParser(description="API Lesson 10")
+    parser.add_argument("--no-cors", action="store_true", help="tắt CORS để quan sát lỗi")
+    args = parser.parse_args()
+    cors_mode = "off" if args.no_cors else os.environ.get("CORS_MODE", "allowlist")
+
+    etl.run()
+    print(f"[API] http://127.0.0.1:8080/api/students   (CORS: {cors_mode})")
+    create_app(cors_mode).run(host="127.0.0.1", port=8080)
+
+
+if __name__ == "__main__":
+    main()

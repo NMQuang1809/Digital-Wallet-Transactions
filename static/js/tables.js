@@ -49,11 +49,6 @@
     document.getElementById('kpi-success-rate').textContent = Utils.formatPercent(data.success_rate);
     document.getElementById('kpi-sub-status').textContent =
       `Đang xử lý: ${Utils.formatNumber(data.pending_count)} · Thất bại: ${Utils.formatNumber(data.failed_count)}`;
-
-    const counterEl = document.getElementById('header-record-count');
-    if (counterEl) {
-      counterEl.textContent = `${Utils.formatNumber(data.total_transactions)} giao dịch phù hợp`;
-    }
   }
 
   /* =========================================================
@@ -355,7 +350,7 @@
     tbody.innerHTML = rows
       .map((tx) => {
         const shortId = tx.transaction_id ? tx.transaction_id.slice(0, 8) : '--';
-        const locLabel = (State.LOCATION_LABELS[tx.location] || tx.location).replace(/\s*\(.+\)/, '');
+        const locLabel = State.LOCATION_LABELS[tx.location] || tx.location;
         return `
           <tr>
             <td>

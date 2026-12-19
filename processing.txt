@@ -1,0 +1,172 @@
+/* ---------- Trang "Hành trình dữ liệu" ---------- */
+    etl: [
+      ["Python", "backend/etl.py", "Đọc CSV, đổi tên cột và kiểu, bỏ dòng lỗi",
+        `for rec in csv.DictReader(f):                     # mỗi dòng CSV
+    try:
+        row = {db: _convert(rec[name], kind) for name, db, kind in COLUMN_MAP}
+    except ValueError:
+        continue                                    # bỏ dòng sai kiểu
+    if row["target"] in TARGETS and tuple(row.values()) not in seen:
+        seen.add(tuple(row.values()))               # bỏ dòng trùng, target lạ
+        rows.append(row)`,
+        "list các dict sạch (600 sinh viên)"],
+      ["SQL", "backend/etl.py", "Ghi vào SQLite",
+        `CREATE TABLE students (id INTEGER PRIMARY KEY AUTOINCREMENT, course TEXT, age INTEGER, …, target TEXT);
+INSERT INTO students (marital_status, course, …, target) VALUES (?, ?, …, ?);`,
+        "bảng students trong file l10.db"],
+    ],
+    s1: [
+      ["JavaScript", "frontend/index.html", "Đổi lựa chọn thành URL rồi gửi",
+        `const url = new URL(API + "/api/students");
+url.search = new URLSearchParams(params).toString();   // {target: "Dropout"} → ?target=Dropout
+const response = await fetch(url);`,
+        "một request GET gửi tới Flask"],
+    ],
+    s2: [
+      ["Python", "backend/app.py", "Route nhận request", ROUTE, "request.args chứa tham số trên URL"],
+      ["Python", "backend/data_access.py", "Kiểm tra giá trị trước khi viết SQL",
+        `bad = [t for t in values if t not in TARGETS]
+if bad:
+    raise FilterError({"target": "chỉ nhận Dropout, Enrolled, Graduate"})   # → mã 422
+clauses.append("target IN (?)")
+params += values`,
+        "câu WHERE và danh sách params"],
+    ],
+    s3: [
+      ["SQL", "backend/data_access.py", "Đếm tổng, rồi lấy một trang",
+        `SELECT COUNT(*) FROM students WHERE target IN (?);
+SELECT id, course, …, target FROM students WHERE target IN (?)
+ORDER BY id ASC LIMIT ? OFFSET ?;`,
+        "một con số tổng và các dòng của trang"],
+      ["Python", "backend/data_access.py", "Đổi dòng SQL thành dict",
+        `total = con.execute(count_sql, params).fetchone()[0]
+rows = [dict(r) for r in con.execute(page_sql, params + [limit, offset])]`,
+        '[{"id": …, "target": "Dropout", …}, …]'],
+    ],
+    s4: [
+      ["Python", "backend/app.py", "Đóng gói response",
+        `return jsonify(rows), 200, {"X-Total-Count": str(total)}
+
+CORS(app, resources={r"/api/*": {"origins": FRONTEND_ORIGINS}},
+     expose_headers=["X-Total-Count"])`,
+        "mã 200 + header + chuỗi JSON"],
+    ],
+    s5: [
+      ["JavaScript", "frontend/index.html", "Kiểm tra mã trạng thái, đọc JSON",
+        `const response = await fetch(url);
+if (!response.ok) { /* hiện thông báo lỗi */ }
+const rows = await response.json();                        // chuỗi → mảng object
+const total = response.headers.get("X-Total-Count");`,
+        "biến rows và total"],
+    ],
+    s6: [
+      ["JavaScript", "frontend/index.html", "Gom nhóm rồi vẽ",
+        `const counts = TARGETS.map((target) =>
+  rows.filter((row) => row.target === target).length);     // mỗi target một con số
+
+Highcharts.chart("chart", {
+  chart: {type: "column"},
+  xAxis: {categories: TARGETS},                            // tên cột
+  series: [{name: "Sinh viên", data: counts}],             // chiều cao cột
+});`,
+        "biểu đồ cột"],
+    ],
+    compare: [
+      ["SQL", "backend/data_access.py", "Cách B: để SQL đếm sẵn",
+        `SELECT target, COUNT(*) AS n FROM students GROUP BY target;`,
+        "3 dòng: Dropout 190 · Enrolled 105 · Graduate 305"],
+      ["JavaScript", "frontend/index.html", "Cách A: trình duyệt tự đếm",
+        `const rows = await (await fetch(API + "/api/students")).json();   // 600 object
+rows.filter((row) => row.target === "Dropout").length;`,
+        "190"],
+    ],
+
+    /* ---------- Bước 1 ---------- */
+    step1: [
+      ["JavaScript", "frontend/step1_fetch.html", "Gửi request",
+        `const response = await fetch("http://127.0.0.1:8080/api/students?limit=2");`,
+        "GET /api/students?limit=2"],
+      ["Python", "backend/app.py", "Flask nhận request", ROUTE, 'request.args = {"limit": "2"}'],
+      ["SQL", "backend/data_access.py", "SQLite lấy dữ liệu",
+        `SELECT id, course, age, …, target FROM students
+ORDER BY id ASC LIMIT ? OFFSET ?;          -- params: [2, 0]`,
+        "2 dòng"],
+      ["Python", "backend/data_access.py → app.py", "Dòng thành dict, rồi thành JSON", TO_JSON,
+        '[{"id": 1, …}, {"id": 2, …}]'],
+      ["JavaScript", "frontend/step1_fetch.html", "Đọc JSON và hiện lên trang",
+        `const students = await response.json();                    // mảng 2 object
+output.textContent = JSON.stringify(students, null, 2);    // object → chữ`,
+        "khung kết quả phía trên"],
+    ],
+
+    /* ---------- Bước 2 ---------- */
+    step2: [
+      ["JavaScript", "frontend/step2_table.html", "Bộ lọc tạo URL mới",
+        `url.searchParams.set("limit", "10");
+if (select.value) url.searchParams.set("target", select.value);
+const response = await fetch(url);`,
+        "GET /api/students?limit=10&target=Dropout"],
+      ["Python", "backend/app.py", "Flask nhận request", ROUTE, 'request.args = {"limit": "10", "target": "Dropout"}'],
+      ["SQL", "backend/data_access.py", "Lọc và lấy 10 dòng",
+        `SELECT id, course, age, …, target FROM students
+WHERE target IN (?)
+ORDER BY id ASC LIMIT ? OFFSET ?;          -- params: ["Dropout", 10, 0]
+-- Chọn "Tất cả" thì không có dòng WHERE`,
+        "tối đa 10 dòng, và X-Total-Count"],
+      ["JavaScript", "frontend/step2_table.html", "Mỗi object thành một hàng",
+        `const students = await response.json();
+for (const student of students) {
+  const row = document.createElement("tr");        // một sinh viên → một hàng
+  for (const field of FIELDS) {
+    const cell = document.createElement("td");     // một trường → một ô
+    cell.textContent = student[field];
+    row.append(cell);
+  }
+  tbody.append(row);
+}`,
+        "bảng phía trên"],
+    ],
+
+    /* ---------- Bước 3 ---------- */
+    step3: [
+      ["SQL", "backend/data_access.py", "Lấy dữ liệu chi tiết",
+        `SELECT id, course, …, target FROM students
+ORDER BY id ASC LIMIT ? OFFSET ?;          -- params: [1000, 0]`,
+        "600 dòng"],
+      ["JavaScript", "frontend/step3_chart.html", "Gom nhóm: 600 object → 3 con số",
+        `const students = await getJSON("/api/students");
+for (const target of TARGETS) {
+  const group = students.filter((student) => student.target === target);
+  counts.push(group.length);
+}`,
+        "counts = [190, 305, 105]"],
+      ["JavaScript", "frontend/step3_chart.html", "Vẽ",
+        `Highcharts.chart("chart", {
+  chart: {type: "column"},
+  xAxis: {categories: TARGETS},        // ["Dropout", "Graduate", "Enrolled"]
+  series: [{name: "Sinh viên", data: counts}],
+});`,
+        "biểu đồ 3 cột"],
+      ["SQL", "backend/data_access.py", "Đối chiếu: server đếm độc lập (/api/stats/overview)",
+        `SELECT target, COUNT(*) AS n FROM students GROUP BY target;`,
+        "tổng 600, so với tổng 3 cột"],
+    ],
+
+    /* ---------- Thực hành (không có đáp án) ---------- */
+    practice: [
+      ["JavaScript", "frontend/practice.html", "Gọi API theo target đã chọn",
+        `if (target) url.searchParams.set("target", target);
+const response = await fetch(url);`,
+        "GET /api/students?target=Dropout"],
+      ["Python", "backend/app.py", "Flask nhận request", ROUTE, 'request.args = {"target": "Dropout"}'],
+      ["SQL", "backend/data_access.py", "Lọc theo target",
+        `SELECT id, course, …, target FROM students
+WHERE target IN (?)
+ORDER BY id ASC LIMIT ? OFFSET ?;          -- params: ["Dropout", 1000, 0]`,
+        "190 dòng"],
+      ["JavaScript", "frontend/practice.html", "Dữ liệu → hàm của bạn → biểu đồ",
+        `rows = await response.json();                     // 190 object
+const groups = summarizeUnits(rows);              // ← phần BẠN VIẾT
+Highcharts.chart("chart", unitsChart(groups));    // phần có sẵn`,
+        "groups = [{target, enrolled, approved, without, remaining}]"],
+    ],
