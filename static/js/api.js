@@ -1,15 +1,9 @@
-/**
- * api.js
- * Lớp giao tiếp trực tiếp với Flask API (/api/dashboard-summary, /api/drilldown,
- * /api/transactions, /api/merchant-detail) đọc từ SQLite wallet.db.
- */
+
 (function (global) {
   'use strict';
 
   const WalletApp = (global.WalletApp = global.WalletApp || {});
 
-  // Để rỗng khi Flask phục vụ cả trang chủ (/) và API (/api/*) trên cùng origin.
-  // Nếu chạy tách frontend qua Live Server (:5500), đổi thành 'http://127.0.0.1:8080'.
   const API_BASE_URL = '';
 
   async function requestJson(endpoint, queryString) {
@@ -62,9 +56,7 @@
       return requestJson('/api/merchant-detail', qs);
     },
 
-    /**
-     * Xuất toàn bộ dữ liệu theo bộ lọc hiện tại sang chuỗi CSV (có UTF-8 BOM để mở mượt bằng Excel).
-     */
+
     async exportFilteredCSV(filters, search) {
       const res = await this.fetchTransactions(filters, {
         search,

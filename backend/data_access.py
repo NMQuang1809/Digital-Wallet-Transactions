@@ -1,14 +1,4 @@
-"""Tầng truy vấn SQLite cho Backend API dự án Digital Wallet Transactions.
 
-Thiết kế theo đúng lối kiến trúc Lesson 10 (processing.txt):
-    1. build_where()         đổi query-string thành điều kiện WHERE an toàn (allowlist + dấu ?)
-    2. dashboard_summary()   tổng hợp KPI, xu hướng, treemap, trạng thái, quy mô, scatter, top đối tác
-    3. drilldown()           tổng hợp theo danh mục hoặc dịch vụ con phục vụ drill-down phân cấp
-    4. list_transactions()   tìm kiếm, sắp xếp và phân trang danh sách giao dịch chi tiết
-    5. merchant_detail()     hồ sơ tóm tắt đối tác cho Side Drawer
-
-File Flask (app.py) chỉ cần nhận request.args, gọi 4 hàm trên và bắt FilterError → HTTP 422.
-"""
 import contextlib
 import math
 import re
@@ -63,6 +53,7 @@ TIER_META = (
 )
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 
 
 class FilterError(ValueError):
@@ -71,6 +62,15 @@ class FilterError(ValueError):
     def __init__(self, details):
         super().__init__(str(details))
         self.details = details
+
+
+class NotFoundError(LookupError):
+    """Không tìm thấy bản ghi đơn lẻ → Flask route đổi thành HTTP 404."""
+
+    def __init__(self, message, resource=None):
+        super().__init__(message)
+        self.message = message
+        self.resource = resource
 
 
 @contextlib.contextmanager
@@ -105,7 +105,7 @@ def build_where(args, ignore=()):
     ignored = set(ignore or ())
     clauses, params, errors = [], [], {}
 
-    # 1. Bộ lọc thời gian (YYYY-MM)
+    # 1. Bộ lọc thời gian (YYYY-MM và alias REST-ish ?from=&to= hỗ trợ cả YYYY-MM hoặc YYYY-MM-DD)
     if "month" not in ignored and args.get("month"):
         val = str(args["month"]).strip()
         if not _MONTH_RE.match(val):
@@ -114,25 +114,77 @@ def build_where(args, ignore=()):
             clauses.append("transaction_month = ?")
             params.append(val)
 
-    for key, op in (("month_from", ">="), ("month_to", "<=")):
-        if key not in ignored and args.get(key):
-            val = str(args[key]).strip()
-            if not _MONTH_RE.match(val):
-                errors[key] = "phải có định dạng YYYY-MM"
-            else:
-                clauses.append(f"transaction_month {op} ?")
-                params.append(val)
+    month_from_val = str(args.get("month_from") or "").strip() if "month_from" not in ignored else ""
+    month_to_val = str(args.get("month_to") or "").strip() if "month_to" not in ignored else ""
+    if month_from_val:
+        if not _MONTH_RE.match(month_from_val):
+            errors["month_from"] = "phải có định dạng YYYY-MM"
+        else:
+            clauses.append("transaction_month >= ?")
+            params.append(month_from_val)
+    if month_to_val:
+        if not _MONTH_RE.match(month_to_val):
+            errors["month_to"] = "phải có định dạng YYYY-MM"
+        else:
+            clauses.append("transaction_month <= ?")
+            params.append(month_to_val)
+    if (
+        month_from_val
+        and month_to_val
+        and _MONTH_RE.match(month_from_val)
+        and _MONTH_RE.match(month_to_val)
+        and month_from_val > month_to_val
+    ):
+        errors["month_range"] = "month_from không được lớn hơn month_to"
 
-    # 2. Bộ lọc khớp chính xác chuỗi mở (danh mục, dịch vụ con, đối tác)
+    # Alias ?from=/?date_from= và ?to=/?date_to= (nhận YYYY-MM hoặc YYYY-MM-DD)
+    raw_from = str(args.get("from") or args.get("date_from") or "").strip() if "from" not in ignored else ""
+    raw_to = str(args.get("to") or args.get("date_to") or "").strip() if "to" not in ignored else ""
+    for key, val, op in (("from", raw_from, ">="), ("to", raw_to, "<=")):
+        if not val:
+            continue
+        if _DATE_RE.match(val):
+            clauses.append(f"substr(transaction_date, 1, 10) {op} ?")
+            params.append(val)
+        elif _MONTH_RE.match(val):
+            clauses.append(f"transaction_month {op} ?")
+            params.append(val)
+        else:
+            errors[key] = "phải có định dạng YYYY-MM hoặc YYYY-MM-DD"
+    if (
+        raw_from
+        and raw_to
+        and (_DATE_RE.match(raw_from) or _MONTH_RE.match(raw_from))
+        and (_DATE_RE.match(raw_to) or _MONTH_RE.match(raw_to))
+        and raw_from[:7] > raw_to[:7]
+    ):
+        errors["date_range"] = "from không được lớn hơn to"
+    elif (
+        raw_from
+        and raw_to
+        and _DATE_RE.match(raw_from)
+        and _DATE_RE.match(raw_to)
+        and raw_from > raw_to
+    ):
+        errors["date_range"] = "from không được lớn hơn to"
+
+    # 2. Bộ lọc khớp chính xác chuỗi mở (hỗ trợ cả alias product_category / merchant_name)
     exact_map = (
-        ("category", "product_category"),
-        ("service", "product_name"),
-        ("merchant", "merchant_name"),
+        ("category", ("category", "product_category"), "product_category"),
+        ("service", ("service",), "product_name"),
+        ("merchant", ("merchant", "merchant_name"), "merchant_name"),
     )
-    for param_key, col in exact_map:
-        if param_key not in ignored and args.get(param_key):
+    for ignore_key, aliases, col in exact_map:
+        if ignore_key in ignored:
+            continue
+        val = ""
+        for a in aliases:
+            if args.get(a):
+                val = str(args[a]).strip()
+                break
+        if val:
             clauses.append(f"{col} = ?")
-            params.append(str(args[param_key]).strip())
+            params.append(val)
 
     # 3. Bộ lọc phân loại qua allowlist (hỗ trợ cả 1 giá trị hoặc nhiều giá trị cách nhau bằng dấu phẩy)
     enum_map = (
@@ -223,12 +275,7 @@ def _fetch_meta(con):
 
 
 def dashboard_summary(args, db_path=None):
-    """Tổng hợp toàn bộ dữ liệu cho KPI và các biểu đồ trên trang chính.
-
-    Lưu ý: Treemap dùng `ignore=('location', 'device')` để khi người dùng click chọn ô
-    trên Treemap vẫn giữ nguyên đủ 3 khu vực so sánh, trong khi các bộ lọc ngoài
-    (tháng, danh mục, trạng thái...) vẫn cập nhật lại tổng số liệu của Treemap.
-    """
+    
     where, params = build_where(args)
     tm_where, tm_params = build_where(args, ignore=("location", "device"))
     granularity = "day" if args.get("month") else "month"
@@ -624,6 +671,13 @@ def merchant_detail(args, db_path=None):
     where, params = build_where(effective_args)
 
     with connect(db_path) as con:
+        exists = con.execute(
+            "SELECT 1 FROM transactions WHERE merchant_name = ? LIMIT 1",
+            [merchant_name],
+        ).fetchone()
+        if not exists:
+            raise NotFoundError(f"Không tìm thấy đối tác '{merchant_name}'", resource="merchant")
+
         kpi_row = con.execute(
             f"""
             SELECT
@@ -726,3 +780,97 @@ def merchant_detail(args, db_path=None):
         "by_location": by_location,
         "top_services": top_services,
     }
+
+
+def get_transaction(transaction_id, db_path=None):
+    """Lấy chi tiết 1 giao dịch theo `transaction_id`; ném NotFoundError nếu không tồn tại."""
+    tx_id = str(transaction_id or "").strip()
+    if not tx_id:
+        raise FilterError({"transaction_id": "bắt buộc truyền mã giao dịch"})
+    with connect(db_path) as con:
+        row = con.execute(
+            f"SELECT {', '.join(PUBLIC_COLS)} FROM transactions WHERE transaction_id = ?",
+            [tx_id],
+        ).fetchone()
+    if row is None:
+        raise NotFoundError(f"Không tìm thấy giao dịch '{tx_id}'", resource="transaction")
+    return dict(row)
+
+
+def list_merchants(args, db_path=None):
+    """Danh sách đối tác tổng hợp theo bộ lọc chung (phục vụ GET /api/merchants)."""
+    where, params = build_where(args)
+    try:
+        limit = max(1, min(int(args.get("limit", 20)), 500))
+    except (TypeError, ValueError):
+        raise FilterError({"limit": "phải là số nguyên"})
+
+    with connect(db_path) as con:
+        total = con.execute(
+            f"SELECT COUNT(DISTINCT merchant_name) FROM transactions{where}",
+            params,
+        ).fetchone()[0]
+
+        rows = con.execute(
+            f"""
+            SELECT
+                merchant_name,
+                MIN(merchant_id) AS merchant_id,
+                COUNT(*) AS tx_count,
+                SUM(product_amount) AS total_amount,
+                SUM(cashback) AS total_cashback,
+                SUM(CASE WHEN transaction_status = 'Successful' THEN 1 ELSE 0 END) AS success_count
+            FROM transactions{where}
+            GROUP BY merchant_name
+            ORDER BY total_amount DESC
+            LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+
+        primary_cat_map = {}
+        if rows:
+            names = [r["merchant_name"] for r in rows]
+            placeholders = ", ".join("?" for _ in names)
+            cat_rows = con.execute(
+                f"""
+                SELECT merchant_name, product_category
+                FROM (
+                    SELECT
+                        merchant_name,
+                        product_category,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY merchant_name
+                            ORDER BY COUNT(*) DESC, product_category ASC
+                        ) AS rn
+                    FROM transactions{where + (' AND' if where else ' WHERE')} merchant_name IN ({placeholders})
+                    GROUP BY merchant_name, product_category
+                )
+                WHERE rn = 1
+                """,
+                params + names,
+            ).fetchall()
+            primary_cat_map = {r["merchant_name"]: r["product_category"] for r in cat_rows}
+
+    items = []
+    for rank, r in enumerate(rows, start=1):
+        cnt = r["tx_count"] or 0
+        items.append({
+            "rank": rank,
+            "merchant_name": r["merchant_name"],
+            "merchant_id": r["merchant_id"],
+            "primary_category": primary_cat_map.get(r["merchant_name"], ""),
+            "tx_count": cnt,
+            "total_amount": round(float(r["total_amount"] or 0), 2),
+            "total_cashback": round(float(r["total_cashback"] or 0), 2),
+            "success_rate": round(((r["success_count"] or 0) / cnt) * 100, 1) if cnt else 0,
+        })
+
+    return {"items": items, "total": total}
+
+
+def check_db_health(db_path=None):
+    """Kiểm tra kết nối SQLite và tổng số dòng hiện có (phục vụ GET /api/health)."""
+    with connect(db_path) as con:
+        total = con.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+    return {"db_ready": True, "total_records": total}

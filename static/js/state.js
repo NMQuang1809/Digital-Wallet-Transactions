@@ -294,13 +294,93 @@
     },
 
     /**
+     * Khôi phục bộ lọc & drill-down từ query string trên thanh địa chỉ trình duyệt.
+     */
+    initFromUrl() {
+      if (!global.location || !global.location.search) return;
+      const params = new URLSearchParams(global.location.search);
+
+      const month = params.get('month');
+      const monthFrom = params.get('from') || params.get('month_from');
+      const monthTo = params.get('to') || params.get('month_to');
+      const category = params.get('category') || params.get('product_category');
+      const service = params.get('service');
+      const merchant = params.get('merchant') || params.get('merchant_name');
+      const location = params.get('location');
+      const device = params.get('device');
+      const status = params.get('status');
+      const amountTier = params.get('amount_tier');
+      const paymentMethod = params.get('payment_method');
+      const search = params.get('search') || params.get('q');
+
+      if (month) this.setFilter('month', month);
+      if (monthFrom) this.setFilter('month_from', monthFrom);
+      if (monthTo) this.setFilter('month_to', monthTo);
+      if (category) this.setFilter('category', category);
+      // Áp dụng service SAU category để setFilter('category', ...) không xóa mất service
+      if (service) this.setFilter('service', service);
+      if (location) this.setFilter('location', location);
+      if (device) this.setFilter('device', device);
+      if (status) this.setFilter('status', status);
+      if (amountTier) this.setFilter('amount_tier', amountTier);
+      if (paymentMethod) this.setFilter('payment_method', paymentMethod);
+      if (merchant) this.setFilter('merchant', merchant);
+      if (search) currentState.table3.search = search.trim();
+    },
+
+    /**
+     * Đồng bộ bộ lọc đang bật lên thanh địa chỉ trình duyệt (?from=&to=&category=...)
+     * mà không tải lại trang.
+     */
+    syncToUrl() {
+      if (!global.history || typeof global.history.replaceState !== 'function' || !global.location) {
+        return;
+      }
+      const params = new URLSearchParams();
+      const f = currentState.filters;
+      const keyMap = [
+        ['month', 'month'],
+        ['month_from', 'from'],
+        ['month_to', 'to'],
+        ['category', 'category'],
+        ['service', 'service'],
+        ['location', 'location'],
+        ['device', 'device'],
+        ['status', 'status'],
+        ['amount_tier', 'amount_tier'],
+        ['payment_method', 'payment_method'],
+        ['merchant', 'merchant']
+      ];
+
+      keyMap.forEach(([stateKey, urlKey]) => {
+        if (f[stateKey]) {
+          params.set(urlKey, String(f[stateKey]));
+        }
+      });
+
+      if (currentState.table3.search) {
+        params.set('search', String(currentState.table3.search));
+      }
+
+      const qs = params.toString();
+      const pathname = global.location.pathname || '/';
+      const nextUrl = qs ? `${pathname}?${qs}` : pathname;
+      try {
+        global.history.replaceState(null, '', nextUrl);
+      } catch (_) {
+        // Bỏ qua nếu môi trường không cho phép replaceState
+      }
+    },
+
+    /**
      * Chuyển filters thành query string phục vụ gọi Flask API.
      */
     buildQueryString(extraParams) {
       const params = new URLSearchParams();
       Object.entries(currentState.filters).forEach(([k, v]) => {
         if (v !== '' && v !== null && v !== undefined) {
-          params.set(k, String(v));
+          const paramKey = k === 'month_from' ? 'from' : k === 'month_to' ? 'to' : k;
+          params.set(paramKey, String(v));
         }
       });
       if (extraParams) {

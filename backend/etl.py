@@ -75,7 +75,6 @@ def _convert(value, kind):
     if text == "":
         raise ValueError("ô trống")
     if kind is int:
-        # Chấp nhận dạng '498' hoặc '498.0' nếu dữ liệu xuất từ Excel/pandas
         num = float(text)
         if not num.is_integer():
             raise ValueError(f"'{text}' không phải số nguyên")

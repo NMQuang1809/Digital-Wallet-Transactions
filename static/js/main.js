@@ -128,6 +128,7 @@
     syncToolbarInputsFromState();
     updateTrendHeaderUI();
     updateTreemapHeaderUI();
+    State.syncToUrl();
 
     Tables.renderFilterChips(
       State.getActiveFilterChips(),
@@ -226,6 +227,7 @@
   async function refreshTransactionsOnly() {
     const { State, API, Tables } = WalletApp;
     const state = State.getState();
+    State.syncToUrl();
     const txStage = document.querySelector('#table-transactions-wrapper .table-stage');
     if (txStage) txStage.classList.add('is-loading');
 
@@ -456,6 +458,12 @@
 
   function bootstrap() {
     const { State, Charts } = WalletApp;
+
+    State.initFromUrl();
+    const searchInput = document.getElementById('tx-search-input');
+    if (searchInput && State.getState().table3.search) {
+      searchInput.value = State.getState().table3.search;
+    }
 
     // Khởi tạo biểu đồ và gắn toàn bộ callback lọc chéo / drill-down
     Charts.init({
