@@ -207,40 +207,20 @@
       currentState.ui = preservedUi;
     },
 
-    /**
-     * Drill-down Biểu đồ 1: Từ tháng sang chi tiết từng ngày trong tháng.
-     */
     drillToMonth(monthStr) {
-      if (!monthStr) return;
-      currentState.filters.month = monthStr;
-      currentState.drilldown.trendLevel = 'day';
-      currentState.table3.page = 1;
+      if (monthStr) this.setFilter('month', monthStr);
     },
 
     backToMonths() {
-      currentState.filters.month = '';
-      currentState.drilldown.trendLevel = 'month';
-      currentState.table3.page = 1;
+      this.removeFilter('month');
     },
 
-    /**
-     * Drill-down Biểu đồ 3 & Bảng 1: Từ danh mục xuống dịch vụ con (product_name).
-     */
     drillToCategory(categoryName) {
-      if (!categoryName) return;
-      currentState.filters.category = categoryName;
-      currentState.filters.service = '';
-      currentState.drilldown.categoryLevel = 'service';
-      currentState.drilldown.categoryParent = categoryName;
-      currentState.table3.page = 1;
+      if (categoryName) this.setFilter('category', categoryName);
     },
 
     backToCategories() {
-      currentState.filters.category = '';
-      currentState.filters.service = '';
-      currentState.drilldown.categoryLevel = 'category';
-      currentState.drilldown.categoryParent = '';
-      currentState.table3.page = 1;
+      this.removeFilter('category');
     },
 
     setUI(key, value) {
@@ -299,32 +279,25 @@
     initFromUrl() {
       if (!global.location || !global.location.search) return;
       const params = new URLSearchParams(global.location.search);
-
-      const month = params.get('month');
-      const monthFrom = params.get('from') || params.get('month_from');
-      const monthTo = params.get('to') || params.get('month_to');
-      const category = params.get('category') || params.get('product_category');
-      const service = params.get('service');
-      const merchant = params.get('merchant') || params.get('merchant_name');
-      const location = params.get('location');
-      const device = params.get('device');
-      const status = params.get('status');
-      const amountTier = params.get('amount_tier');
-      const paymentMethod = params.get('payment_method');
+      // Áp dụng theo thứ tự này để 'service' chạy sau 'category' (không bị xóa mất)
+      const mapping = [
+        ['month', ['month']],
+        ['month_from', ['from', 'month_from']],
+        ['month_to', ['to', 'month_to']],
+        ['category', ['category', 'product_category']],
+        ['service', ['service']],
+        ['location', ['location']],
+        ['device', ['device']],
+        ['status', ['status']],
+        ['amount_tier', ['amount_tier']],
+        ['payment_method', ['payment_method']],
+        ['merchant', ['merchant', 'merchant_name']]
+      ];
+      mapping.forEach(([stateKey, urlKeys]) => {
+        const val = urlKeys.map((k) => params.get(k)).find(Boolean);
+        if (val) this.setFilter(stateKey, val);
+      });
       const search = params.get('search') || params.get('q');
-
-      if (month) this.setFilter('month', month);
-      if (monthFrom) this.setFilter('month_from', monthFrom);
-      if (monthTo) this.setFilter('month_to', monthTo);
-      if (category) this.setFilter('category', category);
-      // Áp dụng service SAU category để setFilter('category', ...) không xóa mất service
-      if (service) this.setFilter('service', service);
-      if (location) this.setFilter('location', location);
-      if (device) this.setFilter('device', device);
-      if (status) this.setFilter('status', status);
-      if (amountTier) this.setFilter('amount_tier', amountTier);
-      if (paymentMethod) this.setFilter('payment_method', paymentMethod);
-      if (merchant) this.setFilter('merchant', merchant);
       if (search) currentState.table3.search = search.trim();
     },
 

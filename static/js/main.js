@@ -145,9 +145,9 @@
 
     try {
       const [summaryRes, drilldownRes, txRes] = await Promise.all([
-        API.fetchDashboardSummary(filters),
-        API.fetchDrilldown(state.drilldown.categoryLevel, state.drilldown.categoryParent, filters),
-        API.fetchTransactions(filters, state.table3)
+        API.fetchDashboardSummary(),
+        API.fetchDrilldown(state.drilldown.categoryLevel, state.drilldown.categoryParent),
+        API.fetchTransactions(state.table3)
       ]);
 
       // Bỏ qua phản hồi cũ nếu người dùng thao tác nhanh liên tiếp
@@ -205,7 +205,7 @@
 
       // Nếu Side Drawer đang mở, cập nhật lại số liệu đối tác theo bộ lọc mới
       if (state.ui.activeMerchant) {
-        const detail = await API.fetchMerchantDetail(state.ui.activeMerchant, filters);
+        const detail = await API.fetchMerchantDetail(state.ui.activeMerchant);
         if (seq === refreshSeq) {
           cache.merchantDetail = detail;
           Tables.renderMerchantDrawer(detail, state.ui.drawerChartTab);
@@ -232,7 +232,7 @@
     if (txStage) txStage.classList.add('is-loading');
 
     try {
-      const txRes = await API.fetchTransactions(State.getFilters(), state.table3);
+      const txRes = await API.fetchTransactions(state.table3);
       cache.transactions = txRes;
       Tables.renderTransactionsTable(
         txRes,
@@ -260,7 +260,7 @@
     Tables.openMerchantDrawer();
 
     try {
-      const detail = await API.fetchMerchantDetail(merchantName, State.getFilters());
+      const detail = await API.fetchMerchantDetail(merchantName);
       cache.merchantDetail = detail;
       Tables.renderMerchantDrawer(detail, State.getState().ui.drawerChartTab);
     } catch (err) {
@@ -287,7 +287,7 @@
   async function handleExportCSV() {
     const { State, API, Tables } = WalletApp;
     try {
-      const { csvText, count } = await API.exportFilteredCSV(State.getFilters(), State.getState().table3.search);
+      const { csvText, count } = await API.exportFilteredCSV(State.getState().table3.search);
       const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
