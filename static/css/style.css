@@ -1161,6 +1161,36 @@ button, input, select {
 .search-box input {
   width: 100%;
   padding-left: 32px;
+  padding-right: 30px;
+}
+
+.search-spinner {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: searchSpin 0.65s linear infinite;
+  transition: opacity 0.12s ease;
+}
+
+.search-box.is-searching .search-spinner {
+  opacity: 1;
+}
+
+@keyframes searchSpin {
+  to { transform: rotate(360deg); }
+}
+
+.table-stage.is-fetching tbody {
+  opacity: 0.55;
+  transition: opacity 0.12s ease;
 }
 
 .table-scroll {

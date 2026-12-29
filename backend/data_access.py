@@ -36,6 +36,7 @@ def connect(db_path=None):
     """Mở SQLite với sqlite3.Row để đổi dòng kết quả sang dict."""
     con = sqlite3.connect(db_path or DB_PATH)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA temp_store = MEMORY")
     try:
         with con:
             yield con
@@ -120,15 +121,24 @@ def build_where(args, ignore=()):
         else:
             clauses.append("product_amount > 6000")
 
-    # 5. Tìm kiếm nhanh (?search= hoặc ?q=)
-    search = "" if "search" in ignored else str(args.get("search") or args.get("q") or "").strip()
+    # 5. Tìm kiếm nhanh (?search= hoặc ?q=): hỗ trợ đa từ, FTS5 trigram cho từ >= 3 ký tự, LIKE escaped cho từ ngắn
+    search = "" if "search" in ignored else str(args.get("search") or args.get("q") or "").strip().lower()
     if search:
-        pattern = f"%{search}%"
-        clauses.append(
-            "(transaction_id LIKE ? OR merchant_name LIKE ? OR product_name LIKE ? "
-            "OR product_category LIKE ? OR user_id LIKE ?)"
-        )
-        params.extend([pattern] * 5)
+        raw_tokens = dict.fromkeys(search.split())
+        tokens = list(raw_tokens)[:6]
+        fts_tokens = [tok for tok in tokens if len(tok) >= 3]
+        short_tokens = [tok for tok in tokens if len(tok) < 3]
+
+        if fts_tokens:
+            # Bao mỗi từ trong dấu ngoặc kép (escape '"' -> '""') để các ký tự '-', '_', '%' được hiểu đúng theo nghĩa đen
+            match_expr = " AND ".join('"' + tok.replace('"', '""') + '"' for tok in fts_tokens)
+            clauses.append("idx IN (SELECT rowid FROM transactions_fts WHERE transactions_fts MATCH ?)")
+            params.append(match_expr)
+
+        for tok in short_tokens:
+            escaped = tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            clauses.append("search_text LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
 
     if errors:
         raise FilterError(errors)
@@ -431,16 +441,35 @@ def list_transactions(args, db_path=None):
         raise FilterError({"page/limit": "phải là số nguyên"})
 
     with connect(db_path) as con:
-        total = con.execute(f"SELECT COUNT(*) FROM transactions{where}", params).fetchone()[0]
-        total_pages = max(1, math.ceil(total / limit)) if total else 1
-        page = min(page, total_pages)
-        rows = [
-            dict(r) for r in con.execute(
-                f"SELECT {', '.join(DB_COLS)} FROM transactions{where} "
-                f"ORDER BY {sort_by} {direction.upper()}, idx DESC LIMIT ? OFFSET ?",
-                params + [limit, (page - 1) * limit],
-            )
-        ]
+        # Gộp đếm tổng + lấy trang vào 1 câu SQL duy nhất bằng window function COUNT(*) OVER()
+        raw_rows = con.execute(
+            f"SELECT {', '.join(DB_COLS)}, COUNT(*) OVER() AS _total FROM transactions{where} "
+            f"ORDER BY {sort_by} {direction.upper()}, idx DESC LIMIT ? OFFSET ?",
+            params + [limit, (page - 1) * limit],
+        ).fetchall()
+
+        if raw_rows:
+            total = raw_rows[0]["_total"]
+            total_pages = max(1, math.ceil(total / limit))
+            rows = [{col: r[col] for col in DB_COLS} for r in raw_rows]
+        elif page > 1:
+            total = con.execute(f"SELECT COUNT(*) FROM transactions{where}", params).fetchone()[0]
+            total_pages = max(1, math.ceil(total / limit)) if total else 1
+            page = min(page, total_pages)
+            if total > 0:
+                rows = [
+                    dict(r) for r in con.execute(
+                        f"SELECT {', '.join(DB_COLS)} FROM transactions{where} "
+                        f"ORDER BY {sort_by} {direction.upper()}, idx DESC LIMIT ? OFFSET ?",
+                        params + [limit, (page - 1) * limit],
+                    )
+                ]
+            else:
+                rows = []
+        else:
+            total = 0
+            total_pages = 1
+            rows = []
     return {"rows": rows, "total": total, "page": page, "limit": limit, "total_pages": total_pages}
 
 

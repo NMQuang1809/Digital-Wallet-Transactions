@@ -19,6 +19,25 @@
   };
 
   let refreshSeq = 0;
+  let txRefreshSeq = 0;
+  let txAbortController = null;
+
+  function abortPendingTxRequest() {
+    txRefreshSeq += 1;
+    if (txAbortController) {
+      txAbortController.abort();
+      txAbortController = null;
+    }
+    document.querySelector('#table-transactions-wrapper .search-box')?.classList.remove('is-searching');
+    document.querySelector('#table-transactions-wrapper .table-stage')?.classList.remove('is-fetching');
+  }
+
+  function handleClearTxSearch() {
+    const searchInput = document.getElementById('tx-search-input');
+    if (searchInput) searchInput.value = '';
+    WalletApp.State.setTable3Params({ search: '', page: 1 });
+    refreshTransactionsOnly();
+  }
 
   /* =========================================================
      ĐỒNG BỘ DROPDOWN BỘ LỌC TRÊN HEADER VỚI STATE
@@ -121,6 +140,7 @@
      ========================================================= */
   async function refreshDashboard() {
     const seq = ++refreshSeq;
+    abortPendingTxRequest();
     const { State, API, Charts, Tables } = WalletApp;
     const state = State.getState();
     const filters = State.getFilters();
@@ -200,7 +220,8 @@
           State.setTable3Params({ page: nextPage });
           refreshTransactionsOnly();
         },
-        () => handleResetAll()
+        () => handleResetAll(),
+        () => handleClearTxSearch()
       );
 
       // Nếu Side Drawer đang mở, cập nhật lại số liệu đối tác theo bộ lọc mới
@@ -225,14 +246,23 @@
    * Chỉ tải lại Bảng 3 khi người dùng tìm kiếm, sắp xếp hoặc chuyển trang.
    */
   async function refreshTransactionsOnly() {
+    abortPendingTxRequest();
+    const seq = txRefreshSeq;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    txAbortController = controller;
+
     const { State, API, Tables } = WalletApp;
     const state = State.getState();
     State.syncToUrl();
+
     const txStage = document.querySelector('#table-transactions-wrapper .table-stage');
-    if (txStage) txStage.classList.add('is-loading');
+    const searchBox = document.querySelector('#table-transactions-wrapper .search-box');
+    if (txStage) txStage.classList.add('is-fetching');
+    if (searchBox) searchBox.classList.add('is-searching');
 
     try {
-      const txRes = await API.fetchTransactions(state.table3);
+      const txRes = await API.fetchTransactions(state.table3, controller ? controller.signal : undefined);
+      if (seq !== txRefreshSeq) return;
       cache.transactions = txRes;
       Tables.renderTransactionsTable(
         txRes,
@@ -241,13 +271,20 @@
           State.setTable3Params({ page: nextPage });
           refreshTransactionsOnly();
         },
-        () => handleResetAll()
+        () => handleResetAll(),
+        () => handleClearTxSearch()
       );
     } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (seq !== txRefreshSeq) return;
       console.error(err);
       Tables.showToast('Lỗi khi tải danh sách giao dịch.');
     } finally {
-      if (txStage) txStage.classList.remove('is-loading');
+      if (seq === txRefreshSeq) {
+        txAbortController = null;
+        if (txStage) txStage.classList.remove('is-fetching');
+        if (searchBox) searchBox.classList.remove('is-searching');
+      }
     }
   }
 
@@ -405,13 +442,37 @@
     // 6. Bảng 3: Tìm kiếm, đổi số dòng, sắp xếp cột
     const searchInput = document.getElementById('tx-search-input');
     if (searchInput) {
-      searchInput.addEventListener(
-        'input',
-        Utils.debounce(() => {
-          State.setTable3Params({ search: searchInput.value.trim(), page: 1 });
-          refreshTransactionsOnly();
-        }, 250)
-      );
+      const triggerSearch = () => {
+        const nextVal = searchInput.value.trim();
+        if (nextVal === State.getState().table3.search && State.getState().table3.page === 1) {
+          return;
+        }
+        State.setTable3Params({ search: nextVal, page: 1 });
+        refreshTransactionsOnly();
+      };
+      const debouncedSearch = Utils.debounce(triggerSearch, 300);
+
+      searchInput.addEventListener('input', () => {
+        if (searchInput.value.trim() === '') {
+          debouncedSearch.cancel();
+          triggerSearch();
+        } else {
+          debouncedSearch();
+        }
+      });
+
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          debouncedSearch.cancel();
+          triggerSearch();
+        }
+      });
+
+      searchInput.addEventListener('search', () => {
+        debouncedSearch.cancel();
+        triggerSearch();
+      });
     }
 
     document.getElementById('tx-page-size')?.addEventListener('change', (e) => {

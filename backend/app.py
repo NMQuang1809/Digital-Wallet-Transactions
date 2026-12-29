@@ -34,14 +34,18 @@ def _build_cors_origins():
 
 
 def _ensure_db(db_path=None):
-    """Đảm bảo wallet.db đã tồn tại và có bảng transactions (phục vụ Gunicorn/Render)."""
+    """Đảm bảo wallet.db đã có bảng transactions, cột search_text và chỉ mục FTS5."""
     target = db_path or etl.DB_PATH
     if os.path.exists(target):
         con = None
         try:
             con = sqlite3.connect(target)
-            row = con.execute("SELECT 1 FROM transactions LIMIT 1").fetchone()
-            if row is not None:
+            has_row = con.execute("SELECT 1 FROM transactions LIMIT 1").fetchone() is not None
+            has_fts = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transactions_fts'"
+            ).fetchone() is not None
+            cols = {r[1] for r in con.execute("PRAGMA table_info(transactions)")}
+            if has_row and has_fts and "search_text" in cols:
                 return
         except sqlite3.Error:
             pass

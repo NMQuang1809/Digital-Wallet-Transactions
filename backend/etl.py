@@ -39,7 +39,38 @@ LOCATIONS = ("Urban", "Suburban", "Rural")
 PAYMENT_METHODS = ("UPI", "Debit Card", "Credit Card", "Bank Transfer", "Wallet Balance")
 AMOUNT_TIERS = ("small", "medium", "large")
 
+# Nhãn tiếng Việt (có dấu & không dấu) để tìm kiếm trên Bảng 3 hiểu cả tiếng Anh lẫn tiếng Việt
+STATUS_SEARCH_ALIASES = {
+    "Successful": "thành công thanh cong",
+    "Pending": "đang xử lý dang xu ly",
+    "Failed": "thất bại that bai",
+}
+LOCATION_SEARCH_ALIASES = {
+    "Urban": "thành thị thanh thi đô thị do thi",
+    "Suburban": "ngoại ô ngoai o",
+    "Rural": "nông thôn nong thon",
+}
+
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _build_search_text(row):
+    """Gộp các trường hiển thị thành 1 chuỗi chữ thường phục vụ chỉ mục FTS5 trigram."""
+    return " ".join([
+        row["transaction_id"],
+        row["user_id"],
+        row["merchant_name"],
+        row["merchant_id"],
+        row["product_category"],
+        row["product_name"],
+        row["payment_method"],
+        row["transaction_status"],
+        STATUS_SEARCH_ALIASES.get(row["transaction_status"], ""),
+        row["device_type"],
+        row["location"],
+        LOCATION_SEARCH_ALIASES.get(row["location"], ""),
+        row["transaction_date"],
+    ]).lower()
 
 
 def _convert(value, kind):
@@ -100,6 +131,7 @@ def extract_transform(path=WALLET_CSV, log=print):
 
             seen_ids.add(row["transaction_id"])
             row["transaction_month"] = row["transaction_date"][:7]
+            row["search_text"] = _build_search_text(row)
             rows.append(row)
 
     return rows, total_read, dropped
@@ -108,16 +140,26 @@ def extract_transform(path=WALLET_CSV, log=print):
 def load(rows, db_path=DB_PATH):
     con = sqlite3.connect(db_path)
     try:
+        con.execute("PRAGMA journal_mode = WAL")
+        insert_cols = DB_COLS + ["search_text"]
         with con:
+            con.execute("DROP TABLE IF EXISTS transactions_fts")
             con.execute("DROP TABLE IF EXISTS transactions")
-            col_defs = ", ".join(f"{col} {SQL_TYPES[col]}" for col in DB_COLS)
+            col_defs = ", ".join(f"{col} {SQL_TYPES[col]}" for col in DB_COLS) + ", search_text TEXT"
             con.execute(f"CREATE TABLE transactions ({col_defs})")
 
-            placeholders = ", ".join("?" for _ in DB_COLS)
+            placeholders = ", ".join("?" for _ in insert_cols)
             con.executemany(
-                f"INSERT INTO transactions ({', '.join(DB_COLS)}) VALUES ({placeholders})",
-                [tuple(r[c] for c in DB_COLS) for r in rows],
+                f"INSERT INTO transactions ({', '.join(insert_cols)}) VALUES ({placeholders})",
+                [tuple(r[c] for c in insert_cols) for r in rows],
             )
+
+            # Chỉ mục FTS5 trigram giúp tìm kiếm chuỗi con đa từ cực nhanh (< 2 ms)
+            con.execute(
+                "CREATE VIRTUAL TABLE transactions_fts USING fts5("
+                "search_text, content='transactions', content_rowid='idx', tokenize='trigram')"
+            )
+            con.execute("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')")
 
             for idx_name, cols in (
                 ("idx_tx_month", "transaction_month"),

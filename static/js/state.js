@@ -414,10 +414,18 @@
 
     debounce(fn, delay) {
       let timer = null;
-      return function (...args) {
+      const debounced = function (...args) {
         clearTimeout(timer);
-        timer = setTimeout(() => fn.apply(this, args), delay);
+        timer = setTimeout(() => {
+          timer = null;
+          fn.apply(this, args);
+        }, delay);
       };
+      debounced.cancel = function () {
+        clearTimeout(timer);
+        timer = null;
+      };
+      return debounced;
     }
   };
 

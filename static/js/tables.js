@@ -321,7 +321,7 @@
     });
   }
 
-  function renderTransactionsTable(txResult, tableParams, onPageChange, onResetFilters) {
+  function renderTransactionsTable(txResult, tableParams, onPageChange, onResetFilters, onClearSearch) {
     const tbody = document.getElementById('table-transactions-body');
     if (!tbody) return;
 
@@ -330,15 +330,25 @@
     updateSortHeaders(tableParams.sort_by, tableParams.sort_dir);
 
     if (rows.length === 0) {
+      const hasSearch = Boolean(tableParams.search && tableParams.search.trim());
+      const clearSearchBtnHtml = hasSearch
+        ? '<button type="button" class="btn btn-sm btn-primary" id="btn-table-clear-search">Xóa từ khóa</button>'
+        : '';
       tbody.innerHTML = `
         <tr>
           <td colspan="6" class="table-empty-cell">
             <div class="empty-state-title">Không tìm thấy giao dịch nào</div>
             <div class="empty-state-desc" style="margin:4px auto 12px;">Thử xóa từ khóa tìm kiếm hoặc đặt lại bộ lọc để xem toàn bộ lịch sử giao dịch.</div>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-table-empty-reset">Đặt lại bộ lọc</button>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+              ${clearSearchBtnHtml}
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-table-empty-reset">Đặt lại bộ lọc</button>
+            </div>
           </td>
         </tr>
       `;
+      document.getElementById('btn-table-clear-search')?.addEventListener('click', () => {
+        onClearSearch && onClearSearch();
+      });
       const resetBtn = document.getElementById('btn-table-empty-reset');
       if (resetBtn) {
         resetBtn.addEventListener('click', () => onResetFilters && onResetFilters());
