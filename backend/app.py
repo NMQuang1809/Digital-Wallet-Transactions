@@ -1,8 +1,5 @@
-"""API Flask (REST-ish, chỉ đọc) cho Dashboard Phân tích Hành vi Giao dịch Ví điện tử.
 
-Chạy từ thư mục gốc dự án (sau khi kích hoạt .venv):
-    python backend/app.py
-"""
+import os
 import re
 import sqlite3
 import sys
@@ -18,7 +15,40 @@ except ImportError:
     import data_access as data
     import etl
 
-FRONTEND_ORIGINS = [re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?$")]
+DEFAULT_CORS_ORIGINS = [
+    re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"),
+    re.compile(r"^https://[a-z0-9-]+\.onrender\.com$"),
+    re.compile(r"^https://[a-z0-9-]+\.ngrok(-free)?\.(app|io|dev)$"),
+]
+
+
+def _build_cors_origins():
+    """Trả về danh sách origin CORS hợp lệ (mặc định + biến môi trường CORS_ORIGINS)."""
+    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    if not raw:
+        return list(DEFAULT_CORS_ORIGINS)
+    if raw == "*":
+        return "*"
+    extras = [item.strip() for item in raw.split(",") if item.strip()]
+    return list(DEFAULT_CORS_ORIGINS) + extras
+
+
+def _ensure_db(db_path=None):
+    """Đảm bảo wallet.db đã tồn tại và có bảng transactions (phục vụ Gunicorn/Render)."""
+    target = db_path or etl.DB_PATH
+    if os.path.exists(target):
+        con = None
+        try:
+            con = sqlite3.connect(target)
+            row = con.execute("SELECT 1 FROM transactions LIMIT 1").fetchone()
+            if row is not None:
+                return
+        except sqlite3.Error:
+            pass
+        finally:
+            if con is not None:
+                con.close()
+    etl.run(db_path=target)
 
 
 def _json_error(code, message, status_code, details=None):
@@ -35,9 +65,11 @@ def create_app():
     app.json.sort_keys = False
     app.json.ensure_ascii = False
 
+    _ensure_db()
+
     CORS(
         app,
-        resources={r"/api/*": {"origins": FRONTEND_ORIGINS}},
+        resources={r"/api/*": {"origins": _build_cors_origins()}},
         methods=["GET", "OPTIONS"],
         expose_headers=["X-Total-Count"],
     )
@@ -110,10 +142,15 @@ def create_app():
     return app
 
 
+app = create_app()
+
+
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     etl.run()
-    print("[WEB] http://127.0.0.1:8080/")
-    create_app().run(host="127.0.0.1", port=8080)
+    port = int(os.environ.get("PORT", 8080))
+    host = os.environ.get("HOST", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
+    print(f"[WEB] http://{host}:{port}/")
+    app.run(host=host, port=port)

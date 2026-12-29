@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: digital-wallet-transactions
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python backend/etl.py
+    startCommand: gunicorn backend.app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11

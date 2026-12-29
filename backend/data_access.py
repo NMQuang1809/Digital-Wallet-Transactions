@@ -1,7 +1,4 @@
-"""Tầng truy vấn SQLite cho API Digital Wallet Transactions.
 
-Mọi điều kiện lọc đều đi qua build_where() dùng allowlist + dấu `?` để chống SQL injection.
-"""
 import contextlib
 import math
 import re
