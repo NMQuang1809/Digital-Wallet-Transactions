@@ -122,29 +122,6 @@ Sau khi thấy log `[WEB] http://127.0.0.1:8080/`, mở trình duyệt tại **`
 
 ---
 
-## Hướng dẫn triển khai công khai (Deploy)
-
-### Cách 1: Render (khuyến nghị — có sẵn `render.yaml`)
-1. Đẩy mã nguồn mới nhất lên GitHub.
-2. Đăng nhập [Render](https://render.com/) → **New +** → **Blueprint** → chọn repo `Digital-Wallet-Transactions` (hoặc tạo **Web Service** thủ công với thông số bên dưới):
-   - **Runtime:** `Python`
-   - **Build Command:** `pip install -r requirements.txt && python backend/etl.py`
-   - **Start Command:** `gunicorn backend.app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4`
-   - **Health Check Path:** `/api/health`
-   - **Biến môi trường tùy chọn:** `CORS_ORIGINS` (mặc định đã cho phép `localhost`/`127.0.0.1`, `*.onrender.com`, và `*.ngrok(-free).(app|io|dev)`).
-3. Sau khi deploy thành công, sao chép URL `https://<service>.onrender.com` cập nhật lên mục **Live Demo** đầu file `README.md`.
-
-### Cách 2: Ngrok (tạo link public nhanh từ máy local)
-```bash
-# Terminal 1: chạy server Flask
-python backend/app.py
-
-# Terminal 2: mở tunnel public
-ngrok http 8080
-```
-
----
-
 ## Danh sách REST API & Xử lý lỗi
 
 Tất cả endpoint đều ở chế độ **chỉ đọc (`GET`, `OPTIONS`)**, chống SQL Injection bằng Parameterized Query (`?`) và Allowlist.
